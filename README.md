@@ -6,6 +6,7 @@ record proves every call. No more fake PnL screenshots, no more
 deleted bad calls.
 
 - **Category:** Realm
+- **Live Web App:** https://nze-21.github.io/Tape/
 - **Realm path (Onyx testnet, `onyx-1`):** `gno.land/r/g1y792nwwzp98pg08g6z5fguvegkhvme5z5edsmg/tape` — https://onyx.testnets.gno.land/r/g1y792nwwzp98pg08g6z5fguvegkhvme5z5edsmg/tape
 - **Demo video:** https://youtu.be/GD7bpRHezO4
 - **One-liner:** "Tape turns trading calls into proof: seal your
@@ -236,11 +237,18 @@ rejections, leaderboard, ASCII pages) is in DEMO.md.
 ## Onyx deploy (LIVE on `onyx-1`, Dec 6, 2026)
 
 Deployed via `scripts/deploy.sh`:
+- **Live Web App:** https://nze-21.github.io/Tape/
 - **Realm path:** `gno.land/r/g1y792nwwzp98pg08g6z5fguvegkhvme5z5edsmg/tape`
 - **Gnoweb URL:** https://onyx.testnets.gno.land/r/g1y792nwwzp98pg08g6z5fguvegkhvme5z5edsmg/tape
 - **Chain / RPC:** `onyx-1` · `https://rpc.onyx.testnets.gno.land:443`
 - **Deploy tx:** `SXbcjLxnbVFEr9Z0jjv86T8iDdRDV9b5Ywnd7Qczhfs=` (gas `70,745,883`, height `1662862`)
 - Deployed realms are immutable — any code change after this needs a new path (`/tape/v2`).
+
+### Live on-chain proof on Onyx
+
+- **Trade `#1` (revealed & verified):** `BTCUSDT` long, `+2.00R` (`+20000 bp`), commit height `1662923` → reveal height `1662948`, `VerifyTrade(1) == true` — [gnoweb receipt](https://onyx.testnets.gno.land/r/g1y792nwwzp98pg08g6z5fguvegkhvme5z5edsmg/tape:trade/1)
+- **Trade `#2` (revealed & verified — filmed in demo video):** `BTC` long, `+2.00R` (`+20000 bp`), commit height `1685208` → reveal height `1685227`, `VerifyTrade(2) == true` — [gnoweb receipt](https://onyx.testnets.gno.land/r/g1y792nwwzp98pg08g6z5fguvegkhvme5z5edsmg/tape:trade/2)
+- **Trade `#3` (sealed ghosted call — live proof of sealing & anti-hide-losses):** Committed at height `1688024` by `g1g6jpfcukkj8lls04tq94a6my8j694e6vgggev2` (`commitHash: f7eab8808e4310a97b355b4e700c20fb3d63ac38ac80d9f7be9f3ae42046354c`) with an auto-generated salt that was not saved — proving both that a sealed setup cannot be read or reversed on-chain and that unrevealed calls remain permanently visible under **Ghosted calls** (`0/1` commit-to-reveal ratio) — [gnoweb receipt](https://onyx.testnets.gno.land/r/g1y792nwwzp98pg08g6z5fguvegkhvme5z5edsmg/tape:trade/3) · [scorecard](https://nze-21.github.io/Tape/#/trader/g1g6jpfcukkj8lls04tq94a6my8j694e6vgggev2)
 
 ## Submission (DoraHacks)
 
