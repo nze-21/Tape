@@ -7,6 +7,7 @@ deleted bad calls.
 
 - **Category:** Realm
 - **Realm path (Onyx testnet, `onyx-1`):** `gno.land/r/g1y792nwwzp98pg08g6z5fguvegkhvme5z5edsmg/tape` — https://onyx.testnets.gno.land/r/g1y792nwwzp98pg08g6z5fguvegkhvme5z5edsmg/tape
+- **Demo video:** https://youtu.be/GD7bpRHezO4
 - **One-liner:** "Tape turns trading calls into proof: seal your
   setup on-chain before the move, reveal it after, and your public
   scorecard shows every win, every loss, and every call you never
