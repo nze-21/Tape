@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tape - proof, not screenshots</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; margin: 0; background: #f6f6f4; color: #111; line-height: 1.5; }
+  @media (prefers-color-scheme: dark) { body { background: #141414; color: #eee; } }
+  main { max-width: 720px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 28px; margin: 0 0 4px; letter-spacing: -0.5px; }
+  h2 { font-size: 18px; margin: 28px 0 8px; }
+  .tagline { color: #666; margin: 0 0 20px; }
+  @media (prefers-color-scheme: dark) { .tagline { color: #aaa; } }
+  .card { background: #fff; border: 1px solid #e3e3e0; border-radius: 12px; padding: 16px; margin: 12px 0; }
+  @media (prefers-color-scheme: dark) { .card { background: #1e1e1e; border-color: #333; } }
+  label { display: block; font-size: 13px; color: #555; margin: 10px 0 4px; }
+  @media (prefers-color-scheme: dark) { label { color: #bbb; } }
+  input, select { width: 100%; padding: 9px 10px; font-size: 15px; border: 1px solid #d5d5d2; border-radius: 8px; background: #fff; color: #111; }
+  @media (prefers-color-scheme: dark) { input, select { background: #262626; border-color: #444; color: #eee; } }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  button { margin-top: 14px; padding: 11px 18px; font-size: 15px; font-weight: 600; border: none; border-radius: 9px; background: #111; color: #fff; cursor: pointer; }
+  @media (prefers-color-scheme: dark) { button { background: #eee; color: #111; } }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; word-break: break-all; }
+  .status { margin-top: 10px; font-size: 14px; }
+  .status.error { color: #c0392b; }
+  .muted { color: #666; font-size: 13px; }
+  @media (prefers-color-scheme: dark) { .muted { color: #aaa; } }
+  pre { white-space: pre-wrap; word-break: break-word; font-size: 13px; background: #f0f0ee; padding: 12px; border-radius: 8px; overflow-x: auto; }
+  @media (prefers-color-scheme: dark) { pre { background: #262626; } }
+  .hidden { display: none; }
+  a { color: #2563eb; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Tape</h1>
+  <p class="tagline">Commit your setup before the candle moves. Reveal it after. Your public track record proves every call.</p>
+
+  <div class="card">
+    <h2>Wallet</h2>
+    <p id="wallet-status" class="muted">Not connected.</p>
+    <button id="connect-adena" type="button">Connect Adena</button>
+    <p id="tx-status" class="status"></p>
+    <p class="muted">Onyx testnet (<span class="mono">onyx-1</span>). Testnet funds only - never use a key with real funds here.</p>
+  </div>
+
+  <div class="card">
+    <h2>1. Commit a trade</h2>
+    <p class="muted">Fill in your setup. The hash is computed in your browser - only the hash goes on-chain, so nobody can front-run or copy your call.</p>
+    <div class="row">
+      <div><label for="c-pair">Pair</label><input id="c-pair" value="BTCUSDT" autocomplete="off"></div>
+      <div><label for="c-dir">Direction</label>
+        <select id="c-dir"><option value="long">Long</option><option value="short">Short</option></select>
+      </div>
+    </div>
+    <div class="row">
+      <div><label for="c-entry">Entry price</label><input id="c-entry" value="97450.50" inputmode="decimal" autocomplete="off"></div>
+      <div><label for="c-sl">Stop loss</label><input id="c-sl" value="96000.00" inputmode="decimal" autocomplete="off"></div>
+    </div>
+    <div class="row">
+      <div><label for="c-tp">Take profit</label><input id="c-tp" value="100000.00" inputmode="decimal" autocomplete="off"></div>
+      <div><label for="c-salt">Salt (any secret string)</label><input id="c-salt" value="" placeholder="e.g. my-secret-1" autocomplete="off"></div>
+    </div>
+    <p class="muted">Save your salt - you need the exact same salt to reveal. Tape never sees it until you reveal.</p>
+    <button id="btn-hash" type="button">Compute hash</button>
+    <p id="canonical-out" class="mono"></p>
+    <p id="hash-out" class="mono"></p>
+    <button id="btn-commit" type="button" class="hidden">Commit hash on-chain</button>
+    <p id="commit-status" class="status"></p>
+  </div>
+
+  <div class="card">
+    <h2>2. Reveal a trade</h2>
+    <p class="muted">At least 10 blocks after your commit. The realm re-hashes your setup and rejects any mismatch, then derives your R from the numbers.</p>
+    <div class="row">
+      <div><label for="r-id">Commit ID</label><input id="r-id" inputmode="numeric" autocomplete="off" placeholder="e.g. 1"></div>
+      <div><label for="r-exit">Exit price</label><input id="r-exit" inputmode="decimal" autocomplete="off" placeholder="e.g. 100000.00"></div>
+    </div>
+    <p class="muted">Reveal uses the same setup fields as the commit - copy them from step 1 (same pair, direction, entry, stop loss, take profit and salt).</p>
+    <div class="row">
+      <div><label for="r-pair">Pair</label><input id="r-pair" value="BTCUSDT" autocomplete="off"></div>
+      <div><label for="r-dir">Direction</label>
+        <select id="r-dir"><option value="long">Long</option><option value="short">Short</option></select>
+      </div>
+    </div>
+    <div class="row">
+      <div><label for="r-entry">Entry price</label><input id="r-entry" value="97450.50" inputmode="decimal" autocomplete="off"></div>
+      <div><label for="r-sl">Stop loss</label><input id="r-sl" value="96000.00" inputmode="decimal" autocomplete="off"></div>
+    </div>
+    <div class="row">
+      <div><label for="r-tp">Take profit</label><input id="r-tp" value="100000.00" inputmode="decimal" autocomplete="off"></div>
+      <div><label for="r-salt">Salt</label><input id="r-salt" value="" placeholder="same salt as the commit" autocomplete="off"></div>
+    </div>
+    <button id="btn-reveal" type="button">Reveal on-chain</button>
+    <p id="reveal-status" class="status"></p>
+  </div>
+
+  <div class="card">
+    <h2>Scorecard</h2>
+    <label for="s-addr">Trader address</label>
+    <input id="s-addr" autocomplete="off" placeholder="g1... (fills in when you connect)">
+    <button id="btn-scorecard" type="button">Load scorecard</button>
+    <button id="btn-leaderboard" type="button">Load leaderboard</button>
+    <pre id="scorecard-out">No scorecard loaded yet.</pre>
+    <p class="muted">Raw on-chain receipt for a trader: <span id="receipt-link" class="mono"></span></p>
+  </div>
+</main>
+
+<script>
+"use strict";
+// ---------------------------------------------------------------------------
+// Config: replace <deployer> with the deployer address after the Onyx deploy.
+// ---------------------------------------------------------------------------
+const REALM_PATH = "gno.land/r/<deployer>/tape";
+const CHAIN_ID = "onyx-1";
+const RPC_URL = "https://rpc.onyx.testnets.gno.land:443";
+const GNOWEB_URL = "https://onyx.testnets.gno.land/r/<deployer>/tape";
+
+const PRICE_SCALE = 1000000; // 6 decimals
+
+let connectedAddress = "";
+let lastHash = "";
+
+// --- decimal string <-> scaled integer (string-based, no float error) ---
+function parsePrice(s) {
+  s = String(s).trim();
+  if (!/^\d+(\.\d+)?$/.test(s)) throw new Error("bad price: " + s);
+  const parts = s.split(".");
+  let frac = parts[1] || "";
+  if (frac.length > 6) throw new Error("at most 6 decimal places: " + s);
+  while (frac.length < 6) frac += "0";
+  return parts[0] + frac; // integer as a string (leading zeros are fine)
+}
+
+function formatPrice(scaled) {
+  const n = BigInt(scaled);
+  const whole = n / 1000000n;
+  const frac = (n % 1000000n).toString().padStart(6, "0");
+  return whole.toString() + "." + frac;
+}
+
+// --- canonical string + sha256 (must match the realm exactly) ---
+// canonical: pair|direction|entry|stopLoss|takeProfit|salt
+// prices are decimal integers (scaled by 1,000,000).
+function canonicalString(pair, direction, entry, stopLoss, takeProfit, salt) {
+  return pair + "|" + direction + "|" + entry + "|" + stopLoss + "|" + takeProfit + "|" + salt;
+}
+
+async function sha256Hex(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+// --- local validation (mirrors the realm's validateSetup) ---
+function validateSetup(pair, direction, entry, stopLoss, takeProfit) {
+  if (!pair) throw new Error("pair must not be empty");
+  if (direction !== "long" && direction !== "short") throw new Error("direction must be long or short");
+  const e = BigInt(entry), sl = BigInt(stopLoss), tp = BigInt(takeProfit);
+  if (e <= 0n || sl <= 0n || tp <= 0n) throw new Error("prices must be positive");
+  if (direction === "long") {
+    if (sl >= e) throw new Error("for a long, stop loss must be below entry");
+    if (tp <= e) throw new Error("for a long, take profit must be above entry");
+  } else {
+    if (tp >= e) throw new Error("for a short, take profit must be below entry");
+    if (sl <= e) throw new Error("for a short, stop loss must be above entry");
+  }
+}
+
+function el(id) { return document.getElementById(id); }
+function setStatus(id, msg, isError) {
+  const n = el(id);
+  n.textContent = msg;
+  n.className = "status" + (isError ? " error" : "");
+}
+
+// --- Adena (same pattern as the Pip site) ---
+async function connectAdena() {
+  if (!window.adena) { setStatus("tx-status", "Adena wallet extension not found. Install Adena to use Tape.", true); return; }
+  try {
+    setStatus("tx-status", "Connecting to Adena...");
+    await window.adena.AddEstablish("Tape - proof, not screenshots");
+    const acc = await window.adena.GetAccount();
+    if (!acc || acc.status !== "success") { setStatus("tx-status", "Could not read Adena account.", true); return; }
+    const address = acc.data.address, chainId = acc.data.chainId;
+    connectedAddress = address;
+    el("wallet-status").textContent = "Connected: " + address + " (" + (chainId || "unknown") + ")";
+    el("s-addr").value = address;
+    if (chainId && chainId !== CHAIN_ID) { setStatus("tx-status", "Wrong network (" + chainId + "). Switch Adena to Onyx testnet (" + CHAIN_ID + ").", true); return; }
+    setStatus("tx-status", "Wallet connected on Onyx testnet.");
+    loadScorecard();
+  } catch (err) {
+    setStatus("tx-status", "Connection failed: " + (err.message || err), true);
+  }
+}
+
+async function callRealm(func, args, statusId) {
+  if (!window.adena || !connectedAddress) { setStatus(statusId, "Connect your Adena wallet first.", true); return null; }
+  try {
+    setStatus(statusId, "Sending " + func + "...");
+    const res = await window.adena.DoContract({
+      messages: [{ type: "/vm.m_call", value: { caller: connectedAddress, send: "", pkg_path: REALM_PATH, func, args } }],
+      gasFee: 100000,
+      gasWanted: 20000000,
+    });
+    if (res && res.status === "success") {
+      setStatus(statusId, func + " succeeded.");
+      return res;
+    }
+    setStatus(statusId, func + " failed: " + ((res && res.message) || "unknown error"), true);
+    return null;
+  } catch (err) {
+    setStatus(statusId, func + " error: " + (err.message || err), true);
+    return null;
+  }
+}
+
+// --- RPC reads (vm/qeval over abci_query, same transport as the Pip site) ---
+async function qeval(expr) {
+  const data = btoa(REALM_PATH + "." + expr);
+  const res = await fetch(RPC_URL + '/abci_query?path="vm/qeval"&data="' + data + '"');
+  const json = await res.json();
+  const raw = json && json.result && json.result.response && (json.result.response.value || (json.result.response.ResponseBase && json.result.response.ResponseBase.Data));
+  if (!raw) throw new Error("empty qeval response for " + expr);
+  let text = atob(raw);
+  // ABCI qeval values come back Go-style: ("..." string) or (8 int64).
+  // Strip the tuple wrapper, then unquote string values.
+  if (text.startsWith("(") && text.endsWith(")")) {
+    const inner = text.slice(1, -1);
+    if (inner.endsWith(" string")) {
+      text = JSON.parse(inner.slice(0, -" string".length));
+    } else {
+      text = inner.split(" ")[0];
+    }
+  }
+  return text;
+}
+
+async function loadScorecard() {
+  const addr = el("s-addr").value.trim();
+  if (!addr) { el("scorecard-out").textContent = "Enter a trader address first."; return; }
+  el("scorecard-out").textContent = "Loading...";
+  try {
+    const s = await qeval("GetTrader(address(\"" + addr + "\"))");
+    const cols = s.split("|");
+    // address|commits|reveals|ratio|wins|losses|breakeven|winRate|totalRbp|avgRbp|bestRbp|worstRbp|streak
+    const r = n => (Number(n) / 100).toFixed(2) + "R";
+    const lines = [
+      "Trader: " + cols[0],
+      "Commits: " + cols[1] + "   Reveals: " + cols[2] + "   Commit-to-reveal: " + cols[3] + "%",
+      "Wins: " + cols[4] + "   Losses: " + cols[5] + "   Breakeven: " + cols[6] + "   Win rate: " + cols[7] + "%",
+      "Total R: " + r(cols[8]) + "   Average R: " + r(cols[9]),
+      "Best trade: " + r(cols[10]) + "   Worst trade: " + r(cols[11]),
+      "Current streak: " + (Number(cols[12]) > 0 ? "+" + cols[12] : cols[12]),
+    ];
+    el("scorecard-out").textContent = lines.join("\n");
+    el("receipt-link").textContent = GNOWEB_URL + ":trader/" + addr;
+  } catch (err) {
+    el("scorecard-out").textContent = "Could not load scorecard: " + (err.message || err);
+  }
+}
+
+async function loadLeaderboard() {
+  el("scorecard-out").textContent = "Loading...";
+  try {
+    const lb = await qeval("Leaderboard()");
+    if (!lb) { el("scorecard-out").textContent = "No trader has 5 revealed trades yet."; return; }
+    const lines = lb.split("\n").map(line => {
+      const c = line.split("|");
+      const r = n => (Number(n) / 100).toFixed(2) + "R";
+      return c[0] + ". " + c[1] + " - " + r(c[2]) + ", " + c[3] + "W/" + c[4] + "L, " + c[5] + "% win rate, " + c[6] + " revealed";
+    });
+    el("scorecard-out").textContent = "Leaderboard (min 5 revealed trades)\n" + lines.join("\n");
+  } catch (err) {
+    el("scorecard-out").textContent = "Could not load leaderboard: " + (err.message || err);
+  }
+}
+
+// --- commit flow ---
+el("btn-hash").addEventListener("click", async () => {
+  try {
+    const pair = el("c-pair").value.trim();
+    const direction = el("c-dir").value;
+    const entry = parsePrice(el("c-entry").value);
+    const sl = parsePrice(el("c-sl").value);
+    const tp = parsePrice(el("c-tp").value);
+    const salt = el("c-salt").value;
+    if (!salt) throw new Error("pick a salt - you need it to reveal");
+    validateSetup(pair, direction, entry, sl, tp);
+    const canonical = canonicalString(pair, direction, entry, sl, tp, salt);
+    lastHash = await sha256Hex(canonical);
+    el("canonical-out").textContent = "Canonical: " + canonical;
+    el("hash-out").textContent = "Hash: " + lastHash;
+    el("btn-commit").classList.remove("hidden");
+    setStatus("commit-status", "Hash ready. Only this hash goes on-chain - your setup stays secret.");
+  } catch (err) {
+    setStatus("commit-status", err.message || err, true);
+  }
+});
+
+el("btn-commit").addEventListener("click", async () => {
+  if (!lastHash) { setStatus("commit-status", "Compute the hash first.", true); return; }
+  const res = await callRealm("Commit", [lastHash], "commit-status");
+  if (res) setStatus("commit-status", "Committed. Your commit ID is in the transaction result - save it, plus your salt, for the reveal (at least 10 blocks later).");
+});
+
+// --- reveal flow ---
+el("btn-reveal").addEventListener("click", async () => {
+  try {
+    const id = el("r-id").value.trim();
+    if (!/^\d+$/.test(id)) throw new Error("commit ID must be a whole number");
+    const pair = el("r-pair").value.trim();
+    const direction = el("r-dir").value;
+    const entry = parsePrice(el("r-entry").value);
+    const sl = parsePrice(el("r-sl").value);
+    const tp = parsePrice(el("r-tp").value);
+    const salt = el("r-salt").value;
+    const exit = parsePrice(el("r-exit").value);
+    if (!salt) throw new Error("enter the same salt you committed with");
+    validateSetup(pair, direction, entry, sl, tp);
+    const res = await callRealm("Reveal", [id, pair, direction, entry, sl, tp, salt, exit], "reveal-status");
+    if (res) {
+      setStatus("reveal-status", "Revealed. Your scorecard updates below - check it.");
+      loadScorecard();
+    }
+  } catch (err) {
+    setStatus("reveal-status", err.message || err, true);
+  }
+});
+
+el("connect-adena").addEventListener("click", connectAdena);
+el("btn-scorecard").addEventListener("click", loadScorecard);
+el("btn-leaderboard").addEventListener("click", loadLeaderboard);
+el("receipt-link").textContent = GNOWEB_URL + ":trader/<address>";
+</script>
+</body>
+</html>
