@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Check,
   Copy,
   KeyRound,
   Lock,
+  RefreshCw,
   Shuffle,
+  Sparkles,
   Unlock,
   Wallet,
 } from 'lucide-react';
@@ -13,9 +15,19 @@ import {
   sendRevealTx,
   type WalletState,
 } from '../lib/adena';
-import type { GnoConfig } from '../lib/gnoRpc';
+import {
+  fetchGhostedCommits,
+  type GhostedCommit,
+  type GnoConfig,
+} from '../lib/gnoRpc';
+import {
+  getSetupDraft,
+  removeSetupDraft,
+  saveSetupDraft,
+} from '../lib/localDrafts';
 import {
   canonicalString,
+  formatUnixTime,
   generateRandomSalt,
   parsePrice,
   sha256Hex,
@@ -51,6 +63,11 @@ export function CommitView({
   const [copiedHash, setCopiedHash] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  // Pending unrevealed commits for connected wallet
+  const [pendingCommits, setPendingCommits] = useState<GhostedCommit[]>([]);
+  const [loadingPending, setLoadingPending] = useState(false);
+  const [selectedCommitHash, setSelectedCommitHash] = useState('');
+
   // Reveal state
   const [rCommitId, setRCommitId] = useState('');
   const [rExit, setRExit] = useState('');
@@ -61,6 +78,49 @@ export function CommitView({
   const [rTp, setRTp] = useState('100000.00');
   const [rSalt, setRSalt] = useState('');
   const [revealMsg, setRevealMsg] = useState<{ type: 'info' | 'win' | 'error'; text: string } | null>(null);
+
+  const loadPendingCommits = useCallback(async () => {
+    if (!wallet.connected || !wallet.address) {
+      setPendingCommits([]);
+      return;
+    }
+    setLoadingPending(true);
+    try {
+      const list = await fetchGhostedCommits(cfg, wallet.address);
+      setPendingCommits(list);
+    } catch {
+      setPendingCommits([]);
+    } finally {
+      setLoadingPending(false);
+    }
+  }, [cfg, wallet.connected, wallet.address]);
+
+  useEffect(() => {
+    loadPendingCommits();
+  }, [loadPendingCommits]);
+
+  const handleSelectPending = (g: GhostedCommit) => {
+    setRCommitId(String(g.id));
+    setSelectedCommitHash(g.commitHash || '');
+    const draft = getSetupDraft(g.commitHash);
+    if (draft) {
+      setRPair(draft.pair);
+      setRDir(draft.direction);
+      setREntry(draft.entry);
+      setRSl(draft.stopLoss);
+      setRTp(draft.takeProfit);
+      setRSalt(draft.salt);
+      setRevealMsg({
+        type: 'info',
+        text: `Loaded Commit #${g.id} and auto-filled its saved setup from this browser. Enter your Exit Price and click Reveal Trade via Adena.`,
+      });
+    } else {
+      setRevealMsg({
+        type: 'info',
+        text: `Selected Commit #${g.id} (committed at block #${g.commitHeight}). No local draft found in this browser — enter your matching setup, salt, and Exit Price.`,
+      });
+    }
+  };
 
   const handleComputeHash = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -111,14 +171,26 @@ export function CommitView({
       });
       return;
     }
+    // Save locally in this browser before broadcasting so Reveal can 1-click auto-fill later.
+    saveSetupDraft({
+      hash,
+      pair: pair.trim().toUpperCase(),
+      direction,
+      entry: entry.trim(),
+      stopLoss: stopLoss.trim(),
+      takeProfit: takeProfit.trim(),
+      salt,
+      savedAt: Date.now(),
+    });
     setSubmitting(true);
     setCommitMsg({ type: 'info', text: 'Waiting for Adena signature...' });
     try {
       await sendCommitTx(cfg.realmPath, wallet.address, hash);
       setCommitMsg({
         type: 'win',
-        text: 'Commit transaction succeeded on-chain. Wait at least 10 blocks before revealing.',
+        text: 'Commit transaction succeeded on-chain! Your setup was saved locally in this browser — wait at least 10 blocks, then open "2. Reveal Trade" to 1-click select and reveal it.',
       });
+      await loadPendingCommits();
       onTxSuccess();
     } catch (err) {
       setCommitMsg({
@@ -166,10 +238,14 @@ export function CommitView({
         salt: rSalt,
         exitPrice: scaledExit,
       });
+      if (selectedCommitHash) {
+        removeSetupDraft(selectedCommitHash);
+      }
       setRevealMsg({
         type: 'win',
         text: `Trade #${idTrim} revealed on-chain. Your scorecard and R-multiple are now updated.`,
       });
+      await loadPendingCommits();
       onTxSuccess();
     } catch (err) {
       setRevealMsg({
@@ -215,10 +291,18 @@ export function CommitView({
         <button
           type="button"
           className={`btn ${mode === 'reveal' ? 'btn-primary' : ''}`}
-          onClick={() => setMode('reveal')}
+          onClick={() => {
+            setMode('reveal');
+            loadPendingCommits();
+          }}
         >
           <Unlock size={16} />
           2. Reveal Trade
+          {pendingCommits.length > 0 && (
+            <span className="badge badge-warn" style={{ marginLeft: 4 }}>
+              {pendingCommits.length}
+            </span>
+          )}
         </button>
       </div>
 
@@ -414,145 +498,215 @@ export function CommitView({
           )}
         </section>
       ) : (
-        <section className="panel">
-          <div className="panel-header">
-            <h2 className="panel-title">
-              <Unlock size={18} style={{ color: 'var(--win)' }} />
-              Reveal Committed Trade
-            </h2>
-            <span className="badge badge-warn">Requires &gt; 10 blocks after commit</span>
-          </div>
-
-          <form onSubmit={handleSubmitReveal} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <div className="form-grid">
-              <div>
-                <label className="label" htmlFor="rev-id">
-                  Commit ID
-                </label>
-                <input
-                  id="rev-id"
-                  className="input mono"
-                  inputMode="numeric"
-                  value={rCommitId}
-                  onChange={(e) => setRCommitId(e.target.value)}
-                  placeholder="e.g. 8"
-                />
-              </div>
-              <div>
-                <label className="label" htmlFor="rev-exit">
-                  Exit Price
-                </label>
-                <input
-                  id="rev-exit"
-                  className="input mono"
-                  inputMode="decimal"
-                  value={rExit}
-                  onChange={(e) => setRExit(e.target.value)}
-                  placeholder="e.g. 100000.00"
-                />
-              </div>
-              <div>
-                <label className="label" htmlFor="rev-pair">
-                  Pair
-                </label>
-                <input
-                  id="rev-pair"
-                  className="input mono"
-                  value={rPair}
-                  onChange={(e) => setRPair(e.target.value)}
-                />
-              </div>
-              <div>
-                <label className="label" htmlFor="rev-dir">
-                  Direction
-                </label>
-                <select
-                  id="rev-dir"
-                  className="select mono"
-                  value={rDir}
-                  onChange={(e) => setRDir(e.target.value as Direction)}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+          {/* Auto-discovered Unrevealed Commits for connected wallet */}
+          {wallet.connected && (
+            <section className="panel">
+              <div className="panel-header">
+                <h2 className="panel-title">
+                  <Sparkles size={18} style={{ color: 'var(--warn)' }} />
+                  Your Pending (Unrevealed) Commits
+                </h2>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={loadPendingCommits}
+                  disabled={loadingPending}
                 >
-                  <option value="long">long</option>
-                  <option value="short">short</option>
-                </select>
+                  <RefreshCw size={15} />
+                  Refresh
+                </button>
               </div>
-              <div>
-                <label className="label" htmlFor="rev-entry">
-                  Entry Price
-                </label>
-                <input
-                  id="rev-entry"
-                  className="input mono"
-                  inputMode="decimal"
-                  value={rEntry}
-                  onChange={(e) => setREntry(e.target.value)}
-                />
-              </div>
-              <div>
-                <label className="label" htmlFor="rev-sl">
-                  Stop Loss
-                </label>
-                <input
-                  id="rev-sl"
-                  className="input mono"
-                  inputMode="decimal"
-                  value={rSl}
-                  onChange={(e) => setRSl(e.target.value)}
-                />
-              </div>
-              <div>
-                <label className="label" htmlFor="rev-tp">
-                  Take Profit
-                </label>
-                <input
-                  id="rev-tp"
-                  className="input mono"
-                  inputMode="decimal"
-                  value={rTp}
-                  onChange={(e) => setRTp(e.target.value)}
-                />
-              </div>
-              <div>
-                <label className="label" htmlFor="rev-salt">
-                  Salt
-                </label>
-                <input
-                  id="rev-salt"
-                  className="input mono"
-                  value={rSalt}
-                  onChange={(e) => setRSalt(e.target.value)}
-                  placeholder="Exact salt used at commit"
-                />
-              </div>
-            </div>
 
-            <div>
-              <button
-                type="submit"
-                className="btn btn-win"
-                disabled={submitting || !wallet.connected}
-              >
-                <Unlock size={16} />
-                {wallet.connected ? 'Reveal Trade via Adena' : 'Connect Adena to Reveal'}
-              </button>
-            </div>
-          </form>
-
-          {revealMsg && (
-            <div
-              className={`alert ${
-                revealMsg.type === 'error'
-                  ? 'alert-error'
-                  : revealMsg.type === 'win'
-                    ? 'alert-win'
-                    : 'alert-info'
-              }`}
-              style={{ marginTop: 16 }}
-            >
-              {revealMsg.text}
-            </div>
+              {loadingPending && pendingCommits.length === 0 ? (
+                <p className="text-muted" style={{ margin: 0 }}>
+                  Loading your unrevealed commits from on-chain state...
+                </p>
+              ) : pendingCommits.length === 0 ? (
+                <p className="text-muted" style={{ margin: 0 }}>
+                  No unrevealed commits found for your connected wallet.
+                </p>
+              ) : (
+                <div className="mover-list">
+                  {pendingCommits.map((g) => {
+                    const hasDraft = Boolean(getSetupDraft(g.commitHash));
+                    const isSelected = rCommitId === String(g.id);
+                    return (
+                      <button
+                        type="button"
+                        key={g.id}
+                        className="mover-card"
+                        onClick={() => handleSelectPending(g)}
+                        style={{
+                          borderColor: isSelected ? 'var(--accent-cyan)' : undefined,
+                        }}
+                      >
+                        <div className="trade-card-top">
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <span className="mono" style={{ fontWeight: 700, fontSize: 16 }}>
+                              Commit #{g.id}
+                            </span>
+                            <span className={`badge ${hasDraft ? 'badge-win' : 'badge-neutral'}`}>
+                              {hasDraft ? 'Auto-Fill Ready' : 'Manual Setup'}
+                            </span>
+                          </div>
+                          <span className="mono text-muted" style={{ fontSize: 13 }}>
+                            Block #{g.commitHeight} · {formatUnixTime(g.commitTime)}
+                          </span>
+                        </div>
+                        {g.commitHash && (
+                          <div className="mono text-muted break-all" style={{ fontSize: 12 }}>
+                            SHA-256: {g.commitHash}
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
           )}
-        </section>
+
+          <section className="panel">
+            <div className="panel-header">
+              <h2 className="panel-title">
+                <Unlock size={18} style={{ color: 'var(--win)' }} />
+                Reveal Committed Trade
+              </h2>
+              <span className="badge badge-warn">Requires &gt; 10 blocks after commit</span>
+            </div>
+
+            <form onSubmit={handleSubmitReveal} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <div className="form-grid">
+                <div>
+                  <label className="label" htmlFor="rev-id">
+                    Commit ID
+                  </label>
+                  <input
+                    id="rev-id"
+                    className="input mono"
+                    inputMode="numeric"
+                    value={rCommitId}
+                    onChange={(e) => setRCommitId(e.target.value)}
+                    placeholder="Select above or enter ID"
+                  />
+                </div>
+                <div>
+                  <label className="label" htmlFor="rev-exit">
+                    Exit Price
+                  </label>
+                  <input
+                    id="rev-exit"
+                    className="input mono"
+                    inputMode="decimal"
+                    value={rExit}
+                    onChange={(e) => setRExit(e.target.value)}
+                    placeholder="e.g. 100000.00"
+                  />
+                </div>
+                <div>
+                  <label className="label" htmlFor="rev-pair">
+                    Pair
+                  </label>
+                  <input
+                    id="rev-pair"
+                    className="input mono"
+                    value={rPair}
+                    onChange={(e) => setRPair(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="label" htmlFor="rev-dir">
+                    Direction
+                  </label>
+                  <select
+                    id="rev-dir"
+                    className="select mono"
+                    value={rDir}
+                    onChange={(e) => setRDir(e.target.value as Direction)}
+                  >
+                    <option value="long">long</option>
+                    <option value="short">short</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="label" htmlFor="rev-entry">
+                    Entry Price
+                  </label>
+                  <input
+                    id="rev-entry"
+                    className="input mono"
+                    inputMode="decimal"
+                    value={rEntry}
+                    onChange={(e) => setREntry(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="label" htmlFor="rev-sl">
+                    Stop Loss
+                  </label>
+                  <input
+                    id="rev-sl"
+                    className="input mono"
+                    inputMode="decimal"
+                    value={rSl}
+                    onChange={(e) => setRSl(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="label" htmlFor="rev-tp">
+                    Take Profit
+                  </label>
+                  <input
+                    id="rev-tp"
+                    className="input mono"
+                    inputMode="decimal"
+                    value={rTp}
+                    onChange={(e) => setRTp(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="label" htmlFor="rev-salt">
+                    Salt
+                  </label>
+                  <input
+                    id="rev-salt"
+                    className="input mono"
+                    value={rSalt}
+                    onChange={(e) => setRSalt(e.target.value)}
+                    placeholder="Exact salt used at commit"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <button
+                  type="submit"
+                  className="btn btn-win"
+                  disabled={submitting || !wallet.connected}
+                >
+                  <Unlock size={16} />
+                  {wallet.connected ? 'Reveal Trade via Adena' : 'Connect Adena to Reveal'}
+                </button>
+              </div>
+            </form>
+
+            {revealMsg && (
+              <div
+                className={`alert ${
+                  revealMsg.type === 'error'
+                    ? 'alert-error'
+                    : revealMsg.type === 'win'
+                      ? 'alert-win'
+                      : 'alert-info'
+                }`}
+                style={{ marginTop: 16 }}
+              >
+                {revealMsg.text}
+              </div>
+            )}
+          </section>
+        </div>
       )}
     </div>
   );
